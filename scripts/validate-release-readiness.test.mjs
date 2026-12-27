@@ -41,16 +41,24 @@ test('accepts the complete trusted-publishing release contract', (t) => {
   assert.deepEqual(validateReleaseReadiness(root), []);
 });
 
+const brokenWorkflowTargets = {
+  publish: 'npm publish --provenance --access public',
+  tag: 'test "$GITHUB_REF_NAME" = "v$(node -p \\"require(\'./package.json\').version\\")"',
+  provenance: 'npm publish --provenance --access public',
+  verification: 'npm view "${PACKAGE_NAME}@${PACKAGE_VERSION}" version',
+  'release-exists': /if gh release view[\s\S]*?fi/,
+  recovery: /if gh release view[\s\S]*?fi/,
+};
+
 for (const [guarantee, replacement] of Object.entries(fixtures.broken)) {
   test(`rejects a workflow missing the ${guarantee} guarantee`, (t) => {
-    const root = fixtureRoot(fixtures.valid.replace(
-      guarantee === 'publish' ? 'npm publish --provenance --access public'
-        : guarantee === 'tag' ? 'test "$GITHUB_REF_NAME" = "v$(node -p \\"require(\'./package.json\').version\\")"'
-          : guarantee === 'provenance' ? 'npm publish --provenance --access public'
-            : guarantee === 'verification' ? 'npm view "${PACKAGE_NAME}@${PACKAGE_VERSION}" version'
-              : /if gh release view[\s\S]*?fi/.exec(fixtures.valid)?.[0],
-      replacement,
-    ));
+    const target = brokenWorkflowTargets[guarantee];
+    assert.ok(target, `no mutation target configured for ${guarantee}`);
+    const match = typeof target === 'string' ? target : target.exec(fixtures.valid)?.[0];
+    assert.ok(match, `mutation target for ${guarantee} is absent from valid workflow`);
+    const mutated = fixtures.valid.replace(match, replacement);
+    assert.notEqual(mutated, fixtures.valid, `mutation for ${guarantee} did not change workflow`);
+    const root = fixtureRoot(mutated);
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     assert.notDeepEqual(validateReleaseReadiness(root), []);
   });
